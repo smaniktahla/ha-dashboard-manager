@@ -180,6 +180,19 @@ Two earlier approaches to a floating/global nav overlay didn't hold up under rea
 
 `navbar-card` sidesteps both problems: it's a real card living in a dashboard's own view (no `position: fixed` escaping a wrapper needed at all, so the containing-block problem above doesn't apply), and it renders its own content directly rather than going through browser_mod's popup card-creation path.
 
+### Keeping the nav overlay in sync across dashboards
+
+It's "the exact same card pasted into every dashboard," but storage-mode Lovelace dashboards each hold a fully independent JSON config — there's no live shared reference, so a snippet change doesn't propagate on its own. After editing `navbar_card_snippet.yaml`, run [`tools/sync_navbar_card.py`](tools/sync_navbar_card.py) to push the canonical card into every dashboard over HA's WebSocket API instead of re-pasting it by hand everywhere:
+
+```
+ssh <ha-host>
+export SUPERVISOR_TOKEN=$(cat /run/s6/container_environment/SUPERVISOR_TOKEN)
+python3 tools/sync_navbar_card.py          # dry run: lists what would change
+python3 tools/sync_navbar_card.py --apply  # writes the changes
+```
+
+It finds every `type: custom:navbar-card` instance at any nesting depth (including ones buried inside a panel-view's `vertical-stack` or a `sections` view, and more than one per dashboard — one dashboard here had 8) and replaces each wholesale with the canonical card. Nothing else in a dashboard's config is read or written.
+
 ## How persistence works
 
 The rotation list lives in `input_select.dashboard_rotation` at runtime, as
