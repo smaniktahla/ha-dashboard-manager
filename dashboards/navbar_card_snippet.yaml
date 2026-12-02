@@ -127,8 +127,15 @@ routes:
     # nothing (it just flipped `paused` on/off while `enabled` stayed off).
     icon_color: |-
       [[[
-        const en = states['input_boolean.dashboard_rotation_enabled']?.state;
-        const pa = states['input_boolean.dashboard_rotation_paused']?.state;
+        const bid = window.browser_mod?.browserID;
+        const primary = states['input_text.dashboard_manager_target_browser']?.state?.trim();
+        const other = !!bid && bid !== primary;
+        const sfx = other ? bid.toLowerCase().replace(/[^a-z0-9_]+/g, '_') : '';
+        const sw = 'input_boolean.dashboard_manager_kiosk_' + sfx;
+        const tm = 'timer.dashboard_manager_kiosk_' + sfx;
+        // Primary kiosk: shared rotation switches. Any other kiosk: its own switch + countdown timer.
+        const en = other ? states[sw]?.state : states['input_boolean.dashboard_rotation_enabled']?.state;
+        const pa = other ? (states[tm]?.state === 'paused' ? 'on' : 'off') : states['input_boolean.dashboard_rotation_paused']?.state;
         if (en !== 'on') return '#64748b';
         return pa === 'on' ? '#eab308' : '#22c55e';
       ]]]
@@ -137,6 +144,22 @@ routes:
       action: custom-js-action
       code: |-
         [[[
+          const bid = window.browser_mod?.browserID;
+        const primary = states['input_text.dashboard_manager_target_browser']?.state?.trim();
+        const other = !!bid && bid !== primary;
+        const sfx = other ? bid.toLowerCase().replace(/[^a-z0-9_]+/g, '_') : '';
+        const sw = 'input_boolean.dashboard_manager_kiosk_' + sfx;
+        const tm = 'timer.dashboard_manager_kiosk_' + sfx;
+          if (other) {
+            // Additional kiosk: stopped -> start it; running -> pause/resume its countdown (the rotation
+            // blueprint holds the page while the timer is paused). Without a timer, toggle the kiosk.
+            const t = hass.states[tm]?.state;
+            if (hass.states[sw]?.state !== 'on') hass.callService('input_boolean', 'turn_on', {entity_id: sw});
+            else if (t === 'active') hass.callService('timer', 'pause', {entity_id: tm});
+            else if (t === 'paused') hass.callService('timer', 'start', {entity_id: tm});
+            else if (!t) hass.callService('input_boolean', 'turn_off', {entity_id: sw});
+            return;
+          }
           if (hass.states['input_boolean.dashboard_rotation_enabled']?.state !== 'on') {
             hass.callService('script', 'dashboard_rotation_start');
           } else {
@@ -172,8 +195,19 @@ routes:
     icon_color: "#dc2626"
     hidden: *hidden_on_this_dashboard
     tap_action:
-      action: call-service
-      service: script.dashboard_rotation_stop
+      action: custom-js-action
+      code: |-
+        [[[
+          const bid = window.browser_mod?.browserID;
+        const primary = states['input_text.dashboard_manager_target_browser']?.state?.trim();
+        const other = !!bid && bid !== primary;
+        const sfx = other ? bid.toLowerCase().replace(/[^a-z0-9_]+/g, '_') : '';
+        const sw = 'input_boolean.dashboard_manager_kiosk_' + sfx;
+        const tm = 'timer.dashboard_manager_kiosk_' + sfx;
+          // Additional kiosk: turning its own switch off stops its rotation (the blueprint cancels the timer).
+          if (other) hass.callService('input_boolean', 'turn_off', {entity_id: sw});
+          else hass.callService('script', 'dashboard_rotation_stop');
+        ]]]
 
   - icon: mdi:timer-outline
     # Read only the timer for this Browser Mod browser.
@@ -192,6 +226,8 @@ routes:
         if (browserId !== primaryId) {
           const suffix = browserId.toLowerCase().replace(/[^a-z0-9_]+/g, '_');
           const timer = states['timer.dashboard_manager_kiosk_' + suffix];
+          if (states['input_boolean.dashboard_manager_kiosk_' + suffix]?.state === 'off') return 'Stopped';
+          if (timer?.state === 'paused') return 'Paused';
           return timer?.state === 'active' ? format(timer) : '';
         }
         const enabled = states['input_boolean.dashboard_rotation_enabled'];

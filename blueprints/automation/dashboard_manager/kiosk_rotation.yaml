@@ -106,7 +106,9 @@ action:
                       entity_id: "{{ countdown }}"
                     data:
                       duration: "{{ repeat.item.seconds }}"
-                  - wait_template: "{{ not is_state(countdown, 'active') }}"
+                  # Wait for the timer to finish (idle). A paused timer keeps the current page on screen: the navbar
+                  # Play/Pause button pauses and resumes this timer.
+                  - wait_template: "{{ is_state(countdown, 'idle') or not has_value(countdown) }}"
                 else:
                   - delay:
                       seconds: "{{ repeat.item.seconds }}"
