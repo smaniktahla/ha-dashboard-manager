@@ -87,7 +87,7 @@ and bulk additions.
 
 ### 5. Add the nav overlay to your dashboards
 
-Install `navbar-card` via HACS (or manually — copy `navbar-card.js` to `<config>/www/` and register it as a Lovelace resource with URL `/local/navbar-card.js`, type `module`).
+Install `navbar-card` via HACS (or manually — copy `navbar-card.js` to `<config>/www/` and register it as a Lovelace resource with URL `/local/navbar-card.js?v=<date-or-version>`, type `module`). **Always include a version query string on this URL** (e.g. `?v=2026-12-02`, bumped whenever you update the file) — a bare `/local/navbar-card.js` with no cache-buster means a kiosk that already cached an older copy has no reason to ever refetch it, so it can silently keep running stale JS indefinitely across reboots and reloads. Every other manually-registered resource in a typical HACS setup already follows this pattern (`...js?v=<hash>-v<version>`); `navbar-card` just isn't installed by HACS by default, so it's easy to install it without one. A kiosk stuck on stale `navbar-card.js` can look completely different from (and respond to nothing from) a kiosk running the current one, even though every dashboard pastes the identical card config.
 
 Paste the card from [`dashboards/navbar_card_snippet.yaml`](dashboards/navbar_card_snippet.yaml) into every dashboard's view `cards:` list. It's the identical block everywhere — nothing to customize per-dashboard except changing the last route's `url` if your Dashboard Manager page lives somewhere other than `/dashboard-manager/0`. Read the comments at the top of that file first — panel views and `type: sections` views need small structural adjustments (wrap-in-a-vertical-stack, or add to a section instead of the top-level `cards:` list) that are explained and shown there.
 

@@ -35,7 +35,15 @@
 # DEPENDENCIES:
 #   - navbar-card (HACS "Frontend" category, or manually copy navbar-card.js
 #     to <config>/www/ and register it as a Lovelace resource with URL
-#     `/local/navbar-card.js`, type `module`)
+#     `/local/navbar-card.js?v=<date-or-version>`, type `module`). Always
+#     include a version query string on the URL and bump it whenever you
+#     update the file -- without one, a kiosk that already cached an older
+#     copy has no reason to ever refetch it, so it can keep running stale
+#     JS indefinitely (different default styling, missing tap_action
+#     support) while every dashboard still pastes the identical card
+#     config. Confirmed as the cause of one kiosk's nav bar rendering
+#     differently and not responding to taps while another kiosk, on the
+#     same config, worked fine.
 #
 # HOW TO USE:
 #   Paste the card below into any dashboard's view `cards:` list. It's
