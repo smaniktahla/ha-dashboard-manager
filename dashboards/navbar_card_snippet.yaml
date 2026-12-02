@@ -83,6 +83,14 @@ type: custom:navbar-card
 styles: |
   .navbar-card {
     --navbar-background-color: rgba(30, 41, 59, 0.95);
+    /* Label text isn't a navbar-card variable -- it inherits --primary-text-color
+       and --secondary-text-color from whichever theme is active. Some dashboards'
+       views set their own `theme:` (e.g. a light-leaning theme for chart-heavy
+       views), which flips those variables and leaves default-dark label text
+       sitting on our always-dark background. Pin both here so the bar reads the
+       same regardless of the view's theme. */
+    --primary-text-color: #e2e8f0;
+    --secondary-text-color: #e2e8f0;
   }
 desktop:
   position: bottom
