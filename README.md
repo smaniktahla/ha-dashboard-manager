@@ -129,8 +129,14 @@ rotation.
    to appear on the card. After creating the automation, toggle the helper on
    to start its first rotation.
 
-The existing navbar's timer, pause, and stop controls still use the primary
-rotation state. Use **Manage Selected Kiosk** to start or stop the other rotations.
+The navbar's Play/Pause, Stop and countdown work per kiosk: on the primary kiosk they use the
+primary rotation state; on any other kiosk they use that kiosk's own switch
+(`input_boolean.dashboard_manager_kiosk_<id>`) and countdown timer
+(`timer.dashboard_manager_kiosk_<id>`). Play/Pause on another kiosk pauses and resumes its
+countdown (the page stays up while the timer is paused), Stop turns its switch off, and Play on a
+stopped kiosk turns it on. Pause needs the kiosk's countdown timer; without one, Play/Pause
+toggles the kiosk's switch. Re-paste the navbar card and update the blueprint copy in
+`/config/blueprints` to pick this up. You can also use **Manage Selected Kiosk**.
 Kiosk rotations skip voice-only entries. A playlist edit restarts the
 additional kiosks that use that list at its first rotating page.
 
