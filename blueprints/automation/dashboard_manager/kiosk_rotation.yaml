@@ -106,9 +106,19 @@ action:
                       entity_id: "{{ countdown }}"
                     data:
                       duration: "{{ repeat.item.seconds }}"
-                  # Wait for the timer to finish (idle). A paused timer keeps the current page on screen: the navbar
-                  # Play/Pause button pauses and resumes this timer.
-                  - wait_template: "{{ is_state(countdown, 'idle') or not has_value(countdown) }}"
+                  # Wait for the timer to actually finish. A paused timer keeps the current page on screen: the
+                  # navbar Play/Pause button pauses and resumes this timer. This waits for the discrete
+                  # timer.finished EVENT rather than polling `is_state(countdown, 'idle')`: pausing a timer also
+                  # transiently touches its state on the way to 'paused', which satisfied that template
+                  # immediately -- so calling timer.pause made this loop advance to the next page instead of
+                  # pausing it. timer.finished only ever fires on a genuine natural completion, pause or not.
+                  - wait_for_trigger:
+                      - platform: event
+                        event_type: timer.finished
+                        event_data:
+                          entity_id: "{{ countdown }}"
+                      - platform: template
+                        value_template: "{{ not has_value(countdown) }}"
                 else:
                   - delay:
                       seconds: "{{ repeat.item.seconds }}"
