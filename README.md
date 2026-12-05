@@ -100,7 +100,7 @@ After restart:
 ## Multiple kiosks
 
 The original rotation uses its configured Browser Mod target. It keeps the existing
-manager controls, voice topics, route override, and navbar countdown. Each
+manager controls, route override, and navbar countdown. Each
 additional kiosk runs its own rotation and can be turned on or off from
 Dashboard Manager. It shares the primary playlist by default. Starting or
 stopping an additional kiosk does not change the primary kiosk or any other
@@ -317,7 +317,7 @@ that dashboard's rotation entry (the [voice hold](#voice-hold) is the 6th), e.g.
 
 ```
 Weather | /dashboard-weather/0 | 30 | true | weather, forecast
-Energy | /energy | 30 | true | energy, power usage
+Kuma | /dashboard-kuma/0 | 45 | true | kuma, server uptime
 ```
 
 - Topics are lowercased and reduced to letters, digits and spaces. Multi-word topics are fine.
@@ -340,7 +340,9 @@ demand rather than cycling past - an energy page, a recipe app.
 
 ### Voice hold
 
-How long a voice launch keeps the rotation paused is a per-dashboard setting (**Voice hold**,
+Nina holds a dashboard for its configured **Display time**. Voice-only dashboards use a 30-second hold.
+
+For direct calls to `script.dashboard_show`, the hold is a per-dashboard setting (**Voice hold**,
 the 6th field; default **45** seconds, stored as nothing when left at the default). Set it
 in the same panel as the topics and save with **Save Voice Settings**.
 
@@ -360,40 +362,29 @@ dashboards match, the **longest topic wins** (the most specific), then the one t
 appears earliest in the sentence, so at most one dashboard is launched. No match does
 nothing.
 
-The chosen dashboard is shown with `script.dashboard_show`, which:
-1. turns on `input_boolean.dashboard_rotation_paused` (the same documented pause hook as above),
-2. navigates the Target Browser to the dashboard,
-3. holds for the dashboard's [voice hold](#voice-hold) (default **45** seconds),
-4. calls `script.dashboard_rotation_resume`, which unpauses and advances to the next dashboard.
+Nina matches topics from the Dashboard Manager list even if the originating
+kiosk rotates a custom playlist. The primary kiosk advances to its next page
+after the hold. An additional kiosk resumes at the start of its own playlist.
+If rotation is off, the kiosk shows the requested page and stays there.
 
-You can also call `script.dashboard_show` directly with either a rotation name or a
-path: `dashboard: weather` or `dashboard: /dashboard-weather/0`, plus an optional
-`hold_seconds` (omit it to use the dashboard's own [voice hold](#voice-hold)).
+You can also call `script.dashboard_show` directly for the primary kiosk with
+`dashboard: weather` or `dashboard: /dashboard-weather/0` and an optional
+`hold_seconds` override.
 
-### Feeding it queries
+### Connecting Nina
 
-An automation listens for the event **`needle_voice_utterance`** with `{text: "..."}`
-and runs the matcher. Fire it from whatever handles your voice queries.
+Update the Dashboard Manager package and the additional-kiosk rotation
+blueprint, then load them in Home Assistant. In Nina, register each kiosk's
+exact Browser Mod ID in the existing `NINA_ROUTE_SCREENS` map. Set the kiosk
+client's `screen` to that ID. A browser client can use the configured peer IP
+mapping instead. The primary ID must match **Target Browser**. Each additional
+ID must match its rotation blueprint's **Kiosk hostname** or **Browser Mod ID
+override**.
 
-With HA's built-in Assist, a catch-all [sentence trigger](https://www.home-assistant.io/docs/automation/trigger/#sentence-trigger)
-can do it for the phrases you care about:
-
-```yaml
-automation:
-  - alias: "Voice: show a dashboard"
-    trigger:
-      - platform: conversation
-        command:
-          - "show me {topic}"
-          - "what's the {topic}"
-    action:
-      - event: needle_voice_utterance
-        event_data:
-          text: "{{ trigger.sentence }}"
-```
-
-With a custom conversation agent, fire the same event from code, for example
-`hass.bus.async_fire("needle_voice_utterance", {"text": user_input.text})`. For informational questions, an agent can fire it when the question arrives and again when the answer comes back, so the dashboard remains visible during the response.
+Nina sends Home Assistant one `dashboard_manager_voice_utterance` event per completed
+utterance on a configured screen, with `text` and `browser_id`. Other voice
+integrations can publish the same event. An event without a screen ID is ignored.
+The scoped event replaces the old `needle_voice_utterance` listener.
 
 > **Gotcha for anyone extending these scripts:** HA strips leading/trailing whitespace
 > from rendered template variables, so a variable holding `" | topics"` silently loses
