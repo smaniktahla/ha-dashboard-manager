@@ -381,10 +381,11 @@ mapping instead. The primary ID must match **Target Browser**. Each additional
 ID must match its rotation blueprint's **Kiosk hostname** or **Browser Mod ID
 override**.
 
-Nina sends Home Assistant one `dashboard_manager_voice_utterance` event per completed
-utterance on a configured screen, with `text` and `browser_id`. Other voice
-integrations can publish the same event. An event without a screen ID is ignored.
-The scoped event replaces the old `needle_voice_utterance` listener.
+Nina calls `script.dashboard_show_for_utterance` with `utterance` and
+`browser_id` and requests the service response. The response describes the
+match. Nina checks the kiosk's Browser Mod path sensor before confirming it
+opened. Other voice integrations can publish `dashboard_manager_voice_utterance`
+with `text` and `browser_id`. The event listener requires a screen ID.
 
 > **Gotcha for anyone extending these scripts:** HA strips leading/trailing whitespace
 > from rendered template variables, so a variable holding `" | topics"` silently loses

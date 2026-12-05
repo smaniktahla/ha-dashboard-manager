@@ -282,7 +282,7 @@ script:
                at the very start/end of the sentence ("what's the weather") would never
                match. #}
             {% set padded = ' ' ~ norm ~ ' ' %}
-            {% set ns = namespace(path='', seconds=30, score=0, pos=99999) %}
+            {% set ns = namespace(path='', name='', topic='', seconds=30, score=0, pos=99999) %}
             {% for o in opts %}
               {% set p = o.split(' | ') %}
               {% if p | length > 4 %}
@@ -294,6 +294,8 @@ script:
                     {% set pos = a if (a >= 0 and (b < 0 or a < b)) else b %}
                     {% if pos >= 0 and (t | length > ns.score or (t | length == ns.score and pos < ns.pos)) %}
                       {% set ns.path = p[1] | trim %}
+                      {% set ns.name = p[0] | trim %}
+                      {% set ns.topic = t %}
                       {% set ns.seconds = p[2] | trim | int(30) if p | length > 2 else 30 %}
                       {% set ns.score = t | length %}
                       {% set ns.pos = pos %}
@@ -302,15 +304,25 @@ script:
                 {% endfor %}
               {% endif %}
             {% endfor %}
-            {{ {"path": ns.path, "seconds": ns.seconds if ns.seconds > 0 else 30} }}
-      - condition: template
-        value_template: "{{ match.path.startswith('/') and not match.path.startswith('//') }}"
+            {{ {"path": ns.path, "name": ns.name, "topic": ns.topic, "seconds": ns.seconds if ns.seconds > 0 else 30} }}
+      - if:
+          - "{{ not match.path.startswith('/') or match.path.startswith('//') }}"
+        then:
+          - stop: No dashboard matched
+            response_variable: match
       - variables:
           origin: "{{ browser_id | default('', true) | string | trim }}"
           primary: "{{ states('input_text.dashboard_manager_target_browser') | trim }}"
       - choose:
           - conditions: "{{ origin == '' or origin == primary }}"
             sequence:
+              - if:
+                  - "{{ not is_state('input_boolean.kiosk_route_active', 'off') }}"
+                then:
+                  - variables:
+                      blocked: "{{ dict(match, path='') }}"
+                  - stop: Primary kiosk is displaying a pinned route
+                    response_variable: blocked
               - service: script.turn_on
                 target:
                   entity_id: script.dashboard_show
@@ -330,6 +342,8 @@ script:
               browser_id: "{{ origin }}"
               path: "{{ match.path }}"
               seconds: "{{ match.seconds }}"
+      - stop: Dashboard request dispatched
+        response_variable: match
 
 automation:
   - id: dashboard_show_on_utterance_event
