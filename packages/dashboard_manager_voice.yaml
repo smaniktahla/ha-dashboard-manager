@@ -13,11 +13,12 @@
 # Voice topics: each rotation entry may carry a 5th pipe field of comma-
 # separated topics ("Pool | /swimming-pool | 30 | true | pool, swimming").
 # A topic belongs to at most one dashboard. When something fires the
-# `needle_voice_utterance` event (or calls script.dashboard_show_for_utterance),
+# `dashboard_manager_voice_utterance` event (or calls script.dashboard_show_for_utterance),
 # the single best-matching dashboard is shown via dashboard_show.
 #
-# Voice hold: an optional 6th field is how long a voice launch keeps the
-# rotation paused ("Pool | /pool | 30 | true | pool | 90"). Omitted = 45s.
+# For a kiosk voice event, the 3rd field is the hold (30s for voice-only).
+# Direct script calls use the optional 6th field ("Pool | /pool | 30 | true | pool | 90").
+# Omitted = 45s.
 # 0 = stay until you resume the rotation (Play on the nav bar, or the 2-hour
 # safety timer) - e.g. a recipe you are cooking from.
 # =============================================================================
@@ -60,6 +61,8 @@ script:
           Seconds to hold before resuming rotation; 0 = stay until resumed.
           Omit to use the dashboard's own setting (default 45).
         example: 45
+      target_browser:
+        description: Expected primary Browser Mod ID for a screen-scoped request.
     sequence:
       - variables:
           query: "{{ dashboard | default('') | string | trim | lower }}"
@@ -75,7 +78,7 @@ script:
             {% endfor %}
             {{ ns.path }}
           path: >
-            {{ query if query.startswith('/') else (by_name | trim) }}
+            {{ dashboard | trim if query.startswith('/') else (by_name | trim) }}
           # The dashboard's own voice hold (6th field), if it is in the list.
           entry_hold: >
             {% set ns = namespace(h='') %}
@@ -100,7 +103,10 @@ script:
 
       # Unknown name and not a path: do nothing rather than blank the kiosk.
       - condition: template
-        value_template: "{{ path | length > 0 and browser_id | length > 0 }}"
+        value_template: >-
+          {{ path.startswith('/') and not path.startswith('//')
+             and browser_id not in ['', 'unknown', 'unavailable']
+             and (target_browser is not defined or target_browser == browser_id) }}
 
       # A route is on the kiosk (kiosk_route.yaml): a spoken topic must not replace it.
       - condition: state
@@ -112,7 +118,7 @@ script:
           entity_id: input_boolean.dashboard_rotation_paused
       - service: browser_mod.navigate
         data:
-          browser_id: "{{ browser_id }}"
+          browser_id: "{{ [browser_id] }}"
           path: "{{ path }}"
       # Let the pause automation start its 5-minute auto-resume, then override.
       - delay:
@@ -134,7 +140,21 @@ script:
       - condition: state
         entity_id: input_boolean.dashboard_rotation_paused
         state: "on"
-      - service: script.dashboard_rotation_resume
+      - condition: template
+        value_template: "{{ browser_id == states('input_text.dashboard_manager_target_browser') | trim }}"
+      - condition: state
+        entity_id: input_boolean.kiosk_route_active
+        state: "off"
+      - if:
+          - condition: state
+            entity_id: input_boolean.dashboard_rotation_enabled
+            state: "on"
+        then:
+          - service: script.dashboard_rotation_resume
+        else:
+          - service: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.dashboard_rotation_paused
 
   # ---------------------------------------------------------------------------
   # Set voice topics on the selected dashboard (one dashboard per topic)
@@ -241,11 +261,14 @@ script:
       against the text. If several dashboards match, the longest (most
       specific) topic wins, then the earliest in the sentence, so a single
       dashboard is launched at most.
-    mode: restart
+    mode: queued
+    max: 20
     fields:
       utterance:
         description: The text to match.
         example: "how is the swimming pool doing"
+      browser_id:
+        description: Browser Mod ID of the originating kiosk.
       hold_seconds:
         description: >
           Override the hold (seconds; 0 = until resumed). Omit to use the
@@ -254,13 +277,13 @@ script:
       - variables:
           norm: "{{ utterance | default('') | string | lower | regex_replace('[^a-z0-9 ]', ' ') | regex_replace(' +', ' ') }}"
           opts: "{{ state_attr('input_select.dashboard_rotation', 'options') or [] }}"
-          match_path: >
+          match: >
             {# Pad INSIDE this template: HA strips leading/trailing whitespace from
                variables, so a padded variable would lose its edge spaces and a topic
                at the very start/end of the sentence ("what's the weather") would never
                match. #}
             {% set padded = ' ' ~ norm ~ ' ' %}
-            {% set ns = namespace(path='', score=0, pos=99999) %}
+            {% set ns = namespace(path='', seconds=30, score=0, pos=99999) %}
             {% for o in opts %}
               {% set p = o.split(' | ') %}
               {% if p | length > 4 %}
@@ -272,6 +295,7 @@ script:
                     {% set pos = a if (a >= 0 and (b < 0 or a < b)) else b %}
                     {% if pos >= 0 and (t | length > ns.score or (t | length == ns.score and pos < ns.pos)) %}
                       {% set ns.path = p[1] | trim %}
+                      {% set ns.seconds = p[2] | trim | int(30) if p | length > 2 else 30 %}
                       {% set ns.score = t | length %}
                       {% set ns.pos = pos %}
                     {% endif %}
@@ -279,38 +303,52 @@ script:
                 {% endfor %}
               {% endif %}
             {% endfor %}
-            {{ ns.path }}
+            {{ {"path": ns.path, "seconds": ns.seconds if ns.seconds > 0 else 30} }}
       - condition: template
-        value_template: "{{ match_path | length > 0 }}"
-      # Non-blocking so a caller (e.g. the event automation) isn't held for the
-      # whole display period.
-      - service: script.turn_on
-        target:
-          entity_id: script.dashboard_show
-        data:
-          variables: >
-            {% set v = {'dashboard': match_path} %}
-            {% if hold_seconds is defined and hold_seconds is not none %}{% set v = dict(v, hold_seconds=hold_seconds) %}{% endif %}
-            {{ v }}
+        value_template: "{{ match.path.startswith('/') and not match.path.startswith('//') }}"
+      - variables:
+          origin: "{{ browser_id | default('', true) | string | trim }}"
+          primary: "{{ states('input_text.dashboard_manager_target_browser') | trim }}"
+      - choose:
+          - conditions: "{{ origin == '' or origin == primary }}"
+            sequence:
+              - service: script.turn_on
+                target:
+                  entity_id: script.dashboard_show
+                data:
+                  variables: >-
+                    {% set v = {'dashboard': match.path} %}
+                    {% if origin %}
+                      {% set v = dict(v, target_browser=origin, hold_seconds=match.seconds) %}
+                    {% endif %}
+                    {% if hold_seconds is defined and hold_seconds is not none %}
+                      {% set v = dict(v, hold_seconds=hold_seconds) %}
+                    {% endif %}
+                    {{ v }}
+        default:
+          - event: dashboard_manager_kiosk_voice_view
+            event_data:
+              browser_id: "{{ origin }}"
+              path: "{{ match.path }}"
+              seconds: "{{ match.seconds }}"
 
 automation:
   - id: dashboard_show_on_utterance_event
     alias: "[Dashboard] Show matching dashboard on voice utterance"
-    description: >
-      Fire the event needle_voice_utterance with event data {text: "..."} from
-      your voice pipeline to launch the dashboard whose topics match.
+    description: Forward a screen-scoped Nina utterance to the dashboard topic matcher.
     mode: queued
-    max: 5
+    max: 20
     trigger:
+      # A distinct event keeps new Nina clients from invoking old primary-only listeners.
       - platform: event
-        event_type: needle_voice_utterance
+        event_type: dashboard_manager_voice_utterance
+    condition:
+      - "{{ trigger.event.data.browser_id | default('', true) | string | trim not in ['', 'unknown', 'unavailable'] }}"
     action:
-      - service: script.turn_on
-        target:
-          entity_id: script.dashboard_show_for_utterance
+      - service: script.dashboard_show_for_utterance
         data:
-          variables:
-            utterance: "{{ trigger.event.data.text | default('') }}"
+          utterance: "{{ trigger.event.data.text | default('') }}"
+          browser_id: "{{ trigger.event.data.browser_id }}"
 
   # Keep the topics input in step with the selected dashboard so editing starts
   # from what is currently saved.

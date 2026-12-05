@@ -38,6 +38,10 @@ blueprint:
 
 mode: restart
 
+trigger_variables:
+  kiosk_hostname: !input hostname
+  browser_override: !input browser_id
+
 trigger:
   - platform: homeassistant
     event: start
@@ -50,6 +54,19 @@ trigger:
   - platform: state
     entity_id: input_text.dashboard_manager_target_browser
     to: null
+
+  - platform: event
+    event_type: dashboard_manager_kiosk_voice_view
+    event_data:
+      browser_id: "{{ (browser_override | trim) or (kiosk_hostname | trim) }}"
+    id: voice_view
+
+condition:
+  - condition: template
+    value_template: >-
+      {{ trigger is not defined or trigger.id != 'voice_view'
+         or ((browser_override | trim) or (kiosk_hostname | trim))
+            != states('input_text.dashboard_manager_target_browser') | trim }}
 
 action:
   - variables:
@@ -79,6 +96,16 @@ action:
       - service: timer.cancel
         target:
           entity_id: "{{ countdown }}"
+  - if:
+      - "{{ trigger is defined and trigger.id == 'voice_view' }}"
+    then:
+      - service: browser_mod.navigate
+        continue_on_error: true
+        data:
+          browser_id: "{{ [browser] }}"
+          path: "{{ trigger.event.data.path }}"
+      - delay:
+          seconds: "{{ trigger.event.data.seconds }}"
   # An off trigger must reach this action so restart mode cancels the old loop.
   - condition: template
     value_template: >-
