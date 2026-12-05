@@ -134,7 +134,7 @@ script:
       - condition: template
         value_template: "{{ not stay }}"
       - delay:
-          seconds: "{{ hold | int(45) }}"
+          seconds: "{{ (hold | int(45)) - (1 if target_browser is defined else 0) }}"
       # If someone already resumed during the hold (nav overlay Play), don't
       # advance a second time.
       - condition: state
@@ -271,8 +271,7 @@ script:
         description: Browser Mod ID of the originating kiosk.
       hold_seconds:
         description: >
-          Override the hold (seconds; 0 = until resumed). Omit to use the
-          matched dashboard's own voice-hold setting.
+          Override the primary kiosk hold (seconds; 0 = until resumed).
     sequence:
       - variables:
           norm: "{{ utterance | default('') | string | lower | regex_replace('[^a-z0-9 ]', ' ') | regex_replace(' +', ' ') }}"
