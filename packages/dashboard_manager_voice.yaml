@@ -261,7 +261,7 @@ script:
       against the text. If several dashboards match, the longest (most
       specific) topic wins, then the earliest in the sentence, so a single
       dashboard is launched at most.
-    mode: queued
+    mode: parallel
     max: 20
     fields:
       utterance:
